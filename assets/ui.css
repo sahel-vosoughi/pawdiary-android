@@ -1,0 +1,71 @@
+
+@font-face{font-family:DiaryFont;src:url(font.ttf);font-weight:100 900}
+#diary{color-scheme:light dark;padding:12px 0}
+#diary *{box-sizing:border-box}
+#diary .pd{--ink:#342244;--sub:#70617c;--bg:#faf7fe;--surface:#fff;--lilac:#7643ba;--wash:#efe6ff;--pink:#ffe5ef;--berry:#b43d73;--edge:#eee7f6;--curve:22px;background:var(--bg);color:var(--ink);font:500 14px/1.6 DiaryFont,Tahoma,sans-serif;max-width:415px;margin:auto;border-radius:32px;overflow:hidden;border:1px solid var(--edge);box-shadow:0 12px 34px #5a388513;text-align:start}
+#diary .pd :is(button,input,select){font:inherit;color:inherit;min-width:0;margin:0}
+#diary .pd button{border:0;background:transparent;display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:0;border-radius:14px;cursor:pointer;line-height:1.55;white-space:normal}
+#diary .pd button:active{transform:scale(.97)}
+#diary .pd input,#diary .pd select{width:100%;padding:10px;font-size:16px;background:var(--bg);border:1px solid var(--edge);border-radius:12px;margin-top:5px}
+#diary .pd svg{flex-shrink:0;display:block}
+#diary .pd :is(h2,h3,p){margin:0;padding:0;color:inherit;line-height:1.65;font-family:inherit;letter-spacing:normal}
+#diary .pd h2{font-size:24px;font-weight:850}
+#diary .pd h3{font-size:16px;font-weight:800}
+#diary .pd :is(small,.hint){font-size:12px;line-height:1.7;color:var(--sub);display:block}
+#diary .pd b{font-weight:750}
+#diary .pd .flex,#diary .pd .apart{display:flex;align-items:center;gap:10px}
+#diary .pd .apart{justify-content:space-between}
+#diary .pd .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+#diary .pd .stack{display:flex;flex-direction:column;gap:11px}
+#diary .pd .pad{padding:0 15px 15px}
+#diary .pd .brand{direction:ltr;gap:5px;color:var(--lilac);font-weight:900;font-size:21px;letter-spacing:-.7px}
+#diary .pd .brand strong{color:var(--ink);font-weight:900}
+#diary .pd .top{padding:11px 16px 9px}
+#diary .pd .top button{font-size:13px;font-weight:800;background:var(--surface);width:45px;color:var(--lilac);border:1px solid var(--edge)}
+#diary .pd .top small{font-weight:550}
+#diary .pd .tile{display:block;width:100%;text-align:start;border-radius:var(--curve);padding:15px 16px;background:var(--surface);border:1px solid var(--edge);box-shadow:0 3px 12px #44246904}
+#diary .pd .tile:is(.stack,.flex){display:flex}
+#diary .pd .welcome{background:linear-gradient(112deg,var(--pink),var(--wash) 85%);position:relative;overflow:hidden;padding:15px 18px;isolation:isolate;border:0}
+#diary .pd .welcome svg{position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-50%) rotate(-12deg);width:76px;color:var(--lilac);opacity:.69;z-index:-1}
+#diary .pd .note{color:var(--lilac);font-weight:700;font-size:12px}
+#diary .pd .icon{width:42px;height:42px;border-radius:15px;display:grid;place-items:center;flex-shrink:0;background:var(--wash);color:var(--lilac)}
+#diary .pd .rose{background:var(--pink);color:var(--berry)}
+#diary .pd .action{background:var(--wash);color:var(--lilac);font-weight:750;padding:6px 12px;font-size:13px}
+#diary .pd .solid{background:#7946bf;color:#fff;padding:10px 14px;min-height:46px;font-weight:750}
+#diary .pd .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#diary .pd .pair .tile{padding:12px}
+#diary .pd .pair .tile .apart{margin-bottom:8px;gap:4px}
+#diary .pd .pair .tile svg{color:var(--lilac)}
+#diary .pd .pair .tile span{font-size:17px;font-weight:800;display:block}
+#diary .pd .sep{height:1px;background:var(--edge)}
+#diary .pd .live{display:flex;flex-direction:column;gap:12px}
+#diary .pd .tabs{background:var(--surface);padding:9px 10px 10px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--edge)}
+#diary .pd .tabs button{flex-direction:column;font-size:12px;font-weight:550;color:var(--sub);gap:3px;width:19%;min-height:47px}
+#diary .pd .tabs button[aria-current=page]{color:var(--lilac);font-weight:850;background:var(--wash)}
+#diary .pd .tabs .mainadd{background:linear-gradient(140deg,#a875eb,#6d3ab8);color:#fff;border-radius:17px;width:48px;height:48px;box-shadow:0 5px 12px #7341b933}
+#diary .pd .photo{width:25px;height:25px;border-radius:50%;background-size:230% auto;background-position:48% 60%;background-color:var(--wash);box-shadow:0 0 0 2px var(--wash)}
+#diary .pd .bigphoto{width:82px;height:82px;border:3px solid var(--surface);flex-shrink:0}
+#diary .pd .pics button{flex:1;overflow:hidden;border:3px solid transparent}
+#diary .pd .pics button[aria-pressed=true]{border-color:var(--lilac)}
+#diary .pd .pics img{display:block;width:100%;height:auto;border-radius:10px}
+#diary .pd .tint{background:var(--wash);border:0}
+#diary .pd .alert{background:var(--pink);color:var(--berry);font-size:13px}
+#diary .pd .padded{padding:5px 2px}
+#diary .pd .sml{font-size:13px}
+#diary .pd .flex:has(.grow)>.action{flex-shrink:0}
+#diary .pd form{margin:0}
+@media(max-width:365px){#diary .pd .pad{padding-inline:10px}#diary .pd .tile{padding:13px 11px}#diary .pd .flex{gap:7px}#diary .pd .icon{width:35px;height:37px}#diary .pd .welcome svg{width:56px}#diary .pd .action{padding:6px 10px}#diary .pd .pair .tile{padding:11px 9px}#diary .pd .tabs button{font-size:11px}}
+#diary .pd .kinds,#diary .pd .measures{display:flex;flex-wrap:wrap;gap:7px}
+#diary .pd .measures button{padding:5px 3px;flex:1}
+#diary .pd .kinds button{flex:1 1 27%;min-height:44px;padding:7px}
+#diary .pd .kind[aria-pressed=true]{color:white;background:#7946bf}
+#diary .pd .kind[aria-pressed=true]:before{content:'✓'}
+#diary .pd .wrapname,#diary .pd label{overflow-wrap:anywhere;min-width:0}
+#diary .pd [role=alert]:not(:empty){color:var(--berry);background:var(--pink);padding:10px;border-radius:12px}
+#diary .pd [role=alert]:empty{display:none}
+#diary .pd .apart .action{flex-shrink:0}
+#diary .pd .action.rose{background:var(--pink);color:var(--berry)}
+#diary .pd .tile button{min-height:44px}
+#diary .pd .kinds button{flex-basis:30%;min-width:88px;overflow-wrap:anywhere}
+#diary .pd .kinds button:nth-child(2){min-width:104px}
+#diary .pd .pair>.action:only-child{grid-column:1/-1}
