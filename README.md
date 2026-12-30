@@ -75,7 +75,6 @@ PawDiary/
 ├── res/                 # Android resources
 ├── src/                 # Native Java implementation
 ├── tests/               # Automated tests
-├── docs/                # Technical documentation
 ├── AndroidManifest.xml  # Android configuration
 ├── build.sh             # Build automation
 ├── integrity.py         # Integrity-related tooling
