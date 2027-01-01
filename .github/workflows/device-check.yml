@@ -10,7 +10,7 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -18,56 +18,61 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Provision Android SDK and temporary emulator
+      - name: Configure Android SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
-
-          echo "Android SDK: $ANDROID_HOME"
-
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
-          
-          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
-            echo "ERROR: sdkmanager not found."
-            find "$ANDROID_HOME" -name sdkmanager -type f || true
+          if [[ -z "$SDK" ]]; then
+            echo "Android SDK path not found"
             exit 1
           fi
 
-          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
-          if [[ ! -x "$AVDMANAGER" ]]; then
-            echo "ERROR: avdmanager not found."
-            exit 1
-          fi
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/emulator" >> "$GITHUB_PATH"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-          echo "SDK Manager: $SDKMANAGER"
+          export ANDROID_HOME="$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
 
-          "$SDKMANAGER" \
+          sdkmanager --install \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "platform-tools" \
             "emulator" \
             "system-images;android-33;default;x86_64"
 
-          test -c /dev/kvm
+          echo "Android SDK configured successfully"
 
+          command -v adb
+          command -v emulator
+          command -v avdmanager
+
+          adb version
+
+      - name: Provision temporary Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+
+          test -c /dev/kvm
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
 
-          echo no | "$AVDMANAGER" create avd \
+          echo "no" | avdmanager create avd \
             --force \
             --name pawqa \
             --package "system-images;android-33;default;x86_64"
 
-          "$ANDROID_HOME/emulator/emulator" \
-            -avd pawqa \
+          emulator -avd pawqa \
             -port 5556 \
             -no-window \
             -gpu swiftshader_indirect \
@@ -87,18 +92,19 @@ jobs:
             if adb -s emulator-5556 shell getprop sys.boot_completed | grep -q '^1'; then
               adb -s emulator-5556 shell input keyevent 82
               adb -s emulator-5556 shell wm dismiss-keyguard
-              echo "Android emulator boot completed."
+
+              echo "Android emulator booted successfully"
               exit 0
             fi
 
             sleep 2
           done
 
-          echo "ERROR: Emulator boot timeout."
-          tail -50 "$RUNNER_TEMP/pawqa-emulator.log"
+          echo "Emulator boot timeout"
+          tail -100 "$RUNNER_TEMP/pawqa-emulator.log"
           exit 1
 
-      - name: Build a disposable copy and perform device checks
+      - name: Build and perform device checks
         shell: bash
         env:
           STOREPASS: disposable-ci-only
@@ -124,3 +130,14 @@ jobs:
             "$PWD/PawDiary.apk" \
             "$PWD/PawDiary.apk" \
             "$RUNNER_TEMP/pawqa"
+
+      - name: Collect emulator diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          adb devices -l || true
+          adb logcat -d -t 500 || true
+
+          if [[ -f "$RUNNER_TEMP/pawqa-emulator.log" ]]; then
+            tail -150 "$RUNNER_TEMP/pawqa-emulator.log"
+          fi
