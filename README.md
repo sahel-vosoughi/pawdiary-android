@@ -1,5 +1,7 @@
 # PawDiary 0.7.0-rc.1
 
+![Android Emulator Verification](https://github.com/sahel-vosoughi/pawdiary-android/actions/workflows/device-check.yml/badge.svg)
+
 Source distribution with generic examples and synthetic test data. The release signing key, APK, SDK, user records, photos and backups are excluded. Use a separate test device or emulator for a build signed with your own key. It cannot update the installed beta in place.
 
 This Android beta runs offline. It has no Internet permission. Use Android 8 or later and an up-to-date Android System WebView. This distribution uses Java, Android SDK and WebView with HTML, CSS and JavaScript. The data store is local to this installation. Exports include photos and use a separate password. Old plaintext JSON exports remain readable after explicit confirmation. Restoring replaces the current data. Do not rely on notifications as the sole medication alarm. Android 12 and newer can defer inexact reminders. Each medication supports one optional daily reminder and multiple manual log entries. Multi-device sync is not included.
@@ -16,15 +18,58 @@ The first registration on an upgrade takes ownership of all 0.1.0 records. Each 
 
 Use a JDK 17 or newer with javac, Android Platform 35, Android Build Tools 35.0.0, Bash, Python 3 and zip. Point ANDROID_HOME at the SDK. Supply your own KEYSTORE path and its STOREPASS environment variable. The script expects a single key with the same store and key password. The beta signing key is not included. Do not uninstall the existing app to test a different signature. Back up first and use a separate device or emulator.
 
-Run `bash build.sh`. The output is PawDiary.apk. App resources are local under assets/. The Android Activity serves a fixed set of resources from the APK and exposes a narrow WebView interface. The receiver reschedules the next alert on boot, clock changes and timezone changes.
+Run `bash build.sh` . The output is PawDiary.apk. App resources are local under assets/. The Android Activity serves a fixed set of resources from the APK and exposes a narrow WebView interface. The receiver reschedules the next alert on boot, clock changes and timezone changes.
 
 ## Checks
 
+### Automated Android device verification
+
+GitHub Actions provides an isolated Android emulator verification workflow.
+
+The workflow:
+
+- Configures Android SDK and Android API 33 system images.
+- Creates a temporary Android emulator.
+- Builds and signs the APK with a disposable CI-only key.
+- Installs a separate instrumentation test package.
+- Runs five device verification phases:
+
+  - `seed` : Creates synthetic accounts and test records.
+  - `verify` : Checks saved login, diary integrity, account separation and privacy settings.
+  - `relaunch` : Verifies session and record persistence after restarting the app.
+  - `alerts` : Tests Android alarm delivery and notification privacy.
+  - `security` : Checks Keystore deletion, password recovery, authenticated backups and malformed document rejection.
+
+- Uploads device verification evidence as a GitHub Actions artifact.
+
+To run manually:
+
+1. Open the repository's Actions tab.
+2. Select Verify on Android emulator.
+3. Click Run workflow.
+4. Open the completed run to inspect logs and download the evidence artifact.
+
+The CI signing key is temporary and is never used for production releases.
+
+The emulator tests use synthetic data and do not access personal records.
+
+A successful workflow confirms the tested scenarios on the configured emulator. Physical-device compatibility should still be verified separately.
+
+### Browser smoke tests
+
 Run `python smoke.py` with Python Playwright and Chromium at /usr/bin/chromium. This tests UI assets extracted directly from the signed APK with a simulated Android storage and reminder interface. A real device is required to verify Android permissions, persistence, alarms, file selection and printing.
+
+### Web security tests
 
 Run `python3 tests/web_security.py` against the built APK. To test previous versions, pass the old APK path to tests/shop.py (0.5) and tests/upgrade.py (0.3). The tests use synthetic records. Screenshots are opt-in with PAW_TEST_SCREENSHOTS=1.
 
-For the host Java tests set ANDROID_HOME as above, or set ANDROID_JAR to an Android 35 platform jar. Set ANDROID_JSON_JAR to a local copy of Maven Central artifact com.vaadin.external.google:android-json:0.0.20131108.vaadin1. Run `bash tests/run-java.sh`. Optional argument 1 is the 0.5 clean source ZIP containing PawDiary/src/Accounts.java. Optional argument 2 is the 0.6.0 through 0.6.3 source ZIP. The fixtures exercise upgrading older data and reusing a remembered session. See SECURITY.md for scope and device checks.
+### Host Java tests
+
+For the host Java tests set ANDROID_HOME as above, or set ANDROID_JAR to an Android 35 platform jar. Set ANDROID_JSON_JAR to a local copy of Maven Central artifact com.vaadin.external.google:android-json:0.0.20131108.vaadin1.
+
+Run `bash tests/run-java.sh` .
+
+Optional argument 1 is the 0.5 clean source ZIP containing PawDiary/src/Accounts.java. Optional argument 2 is the 0.6.0 through 0.6.3 source ZIP. The fixtures exercise upgrading older data and reusing a remembered session. See SECURITY.md for scope and device checks.
 
 ## Nutrition
 
