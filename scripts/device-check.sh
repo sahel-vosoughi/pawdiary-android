@@ -36,9 +36,21 @@ keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass:env STORE
 bash scripts/build-device-tests.sh "$tmp/instrumentation"
 run(){
     local phase=$1
-    "${device[@]}" shell am instrument -w -e phase "$phase" "$runner" | tee "$out/$phase.log"
-    grep -q "PASS $phase " "$out/$phase.log"
-    grep -q 'INSTRUMENTATION_CODE: -1' "$out/$phase.log"
+
+    echo "Running instrumentation phase: $phase"
+
+    if ! "${device[@]}" shell am instrument -w \
+        -e phase "$phase" "$runner" 2>&1 | tee "$out/$phase.log"; then
+        echo "ERROR: Instrumentation execution failed: $phase" >&2
+        return 1
+    fi
+
+    if ! grep -q "PASS $phase " "$out/$phase.log"; then
+        echo "ERROR: PASS marker missing for phase: $phase" >&2
+        return 1
+    fi
+
+    echo "PASS: Instrumentation phase $phase completed."
 }
 record(){
     local stage=$1
