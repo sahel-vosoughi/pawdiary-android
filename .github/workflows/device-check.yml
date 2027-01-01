@@ -205,7 +205,16 @@ jobs:
             "$PWD/PawDiary.apk" \
             "$PWD/PawDiary.apk" \
             "$RUNNER_TEMP/pawqa"
-
+      - name: Upload Android device evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pawdiary-android-device-evidence
+          path: |
+            ${{ runner.temp }}/pawqa/
+            ${{ runner.temp }}/pawqa-emulator.log
+          if-no-files-found: warn
+          retention-days: 14
       # 5. Collect diagnostics on failure
       - name: Collect emulator diagnostics
         if: failure()
