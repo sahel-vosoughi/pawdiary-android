@@ -26,14 +26,13 @@ jobs:
       - name: Configure Android SDK
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager | sort -V | tail -n 1)"
 
           if [[ -z "$SDKMANAGER" ]]; then
             echo "ERROR: Android SDK manager not found."
-            find "$ANDROID_HOME" -maxdepth 4 -type f -name sdkmanager
             exit 1
           fi
 
@@ -45,7 +44,21 @@ jobs:
 
           echo "SDK manager: $SDKMANAGER"
 
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+          set +o pipefail
+          set +e
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses
+
+          SDK_LICENSE_STATUS=${PIPESTATUS[1]}
+
+          set -e
+          set -o pipefail
+
+          if [[ "$SDK_LICENSE_STATUS" -ne 0 ]]; then
+            echo "ERROR: Android SDK license acceptance failed."
+            exit "$SDK_LICENSE_STATUS"
+          fi
 
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platforms;android-35" \
@@ -133,6 +146,7 @@ jobs:
         run: |
           adb devices -l || true
           adb -s emulator-5556 logcat -d -t 500 || true
+
           if [[ -f "$RUNNER_TEMP/pawqa-emulator.log" ]]; then
             tail -150 "$RUNNER_TEMP/pawqa-emulator.log"
           fi
