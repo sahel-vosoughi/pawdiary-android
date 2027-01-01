@@ -1,10 +1,10 @@
-# PawDiary 0.7.0-rc.1
+# PawDiary 0.7.0
 
 ![Android Emulator Verification](https://github.com/sahel-vosoughi/pawdiary-android/actions/workflows/device-check.yml/badge.svg)
 
 Source distribution with generic examples and synthetic test data. The release signing key, APK, SDK, user records, photos and backups are excluded. Use a separate test device or emulator for a build signed with your own key. It cannot update the installed beta in place.
 
-This Android beta runs offline. It has no Internet permission. Use Android 8 or later and an up-to-date Android System WebView. This distribution uses Java, Android SDK and WebView with HTML, CSS and JavaScript. The data store is local to this installation. Exports include photos and use a separate password. Old plaintext JSON exports remain readable after explicit confirmation. Restoring replaces the current data. Do not rely on notifications as the sole medication alarm. Android 12 and newer can defer inexact reminders. Each medication supports one optional daily reminder and multiple manual log entries. Multi-device sync is not included.
+This Android application runs offline. It has no Internet permission. Use Android 8 or later and an up-to-date Android System WebView. This distribution uses Java, Android SDK and WebView with HTML, CSS and JavaScript. The data store is local to this installation. Exports include photos and use a separate password. Old plaintext JSON exports remain readable after explicit confirmation. Restoring replaces the current data. Do not rely on notifications as the sole medication alarm. Android 12 and newer can defer inexact reminders. Each medication supports one optional daily reminder and multiple manual log entries. Multi-device sync is not included.
 
 Screenshots and the Android Recents thumbnail behave normally by default. On Android 13 and later, Profile → Menu → Hide preview in Recents lets you hide only the task-switcher thumbnail. The profile has a hamburger menu, photo card, gallery and expandable cat details. Each gallery holds up to 24 pictures and shares the per-account storage limit. Photos are resized locally and included in encrypted backups.
 
