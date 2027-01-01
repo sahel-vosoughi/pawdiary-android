@@ -15,7 +15,7 @@ public class SecurityTest{
     if(!keys.containsKey(name))throw new Vault.MissingKey();
     return keys.get(name);
   }
-  void delete(String name){keys.remove(name);}
+  void delete(String name)throws java.security.GeneralSecurityException{keys.remove(name);}
  }
  interface Attempt{void run()throws Exception;}
  static void reject(Attempt attempt)throws Exception{

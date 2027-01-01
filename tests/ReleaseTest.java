@@ -95,6 +95,12 @@ public class ReleaseTest{
     Accounts other=new Accounts(p,new Provider());
     assert other.authenticate("second",UUID.randomUUID().toString(),true).equals("ok");
     assert other.write(Backup.decrypt(encrypted,password))&&other.read().equals(changed);
+    JSONObject meal=new JSONObject().put("section","feed").put("kind","feed").put("locale","en").put("body","15 g dry food");
+    assert Reminder.alertBody(meal,false,true).equals("15 g dry food");
+    assert Reminder.alertBody(meal,true,true).equals("Meal time");
+    assert Reminder.alertBody(meal,false,false).equals("Meal time");
+    JSONObject legacy=new JSONObject().put("section","weight").put("body","برای دیدن یادآور، برنامه را باز کن.");
+    assert Reminder.alertBody(legacy,false,true).equals("یادآور وزن‌کشی");
     System.out.println("PASS: independent backup password and fresh simulated installation");
  }
 }

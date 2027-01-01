@@ -1,10 +1,12 @@
 """Compare the two APK UIs against the same simulated Android bridge."""
 import mimetypes, sys, zipfile, base64, json
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
+    browser = pw.chromium.launch(executable_path=os.getenv('PAW_CHROMIUM') or
+        ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None), args=['--no-sandbox'])
     page = browser.new_page(viewport={'width':390,'height':840})
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -101,7 +103,7 @@ with sync_playwright() as pw:
             assert page.evaluate("q('.live').scrollWidth===q('.live').clientWidth")
         if not lang:
             page.set_viewport_size({'width':390,'height':915})
-            page.screenshot(path='../check-bars.png')
+            if os.getenv("PAW_TEST_SCREENSHOTS")=="1":page.screenshot(path='../check-bars.png')
     page.select_option('[name=careFilter]','12')
     assert cell(4).locator('.isDose').count()==0 and cell(3).locator('.isDose').count()==1
     assert read()==after

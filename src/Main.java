@@ -18,30 +18,26 @@ public class Main extends Activity {
   Accounts accounts;
   private volatile boolean loaded,closed;
   private volatile String ticket;
-  private volatile String requestedUser="",pendingRoute="",restored;
-  private volatile byte[] pending;
-  private volatile long picker=-1;
-  private volatile boolean english;
+  private volatile String requestedUser="",pendingRoute="";
+  private final DocumentSession documents=new DocumentSession();
   private boolean current(long session){
-    return !closed&&accounts.generation()==session&&!accounts.current().isEmpty();
+    return !closed&&accounts.active(session);
   }
-  void js(String script){
-    long id=accounts.generation();
+  void js(String script){js(script,accounts.generation());}
+  private void js(String script,long id){
     runOnUiThread(()->{
       if(!closed&&loaded&&id==accounts.generation()&&Guard.HOME.equals(web.getUrl()))web.evaluateJavascript(script,null);
     });
   }
   @Override public void onCreate(Bundle b){
     super.onCreate(b);
-    // Hide the system task thumbnail independently of user-initiated screenshots.
-    if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
+    PreviewPrivacy.apply(this);
     SharedPreferences storage=Reminder.prefs(this);
     int boot=-1;
     try{boot=android.provider.Settings.Global.getInt(getContentResolver(),android.provider.Settings.Global.BOOT_COUNT,-1);}
     catch(SecurityException e){Diagnostics.report(this,"boot-count",e);}
     accounts=new Accounts(storage,AndroidVault.INSTANCE,new Throttle(storage,boot,SystemClock::elapsedRealtime));
     new Thread(()->Reminder.refresh(getApplicationContext())).start();
-    WebView.setWebContentsDebuggingEnabled(false);
     web=new WebView(this);
     FrameLayout holder=new FrameLayout(this);
     holder.setBackgroundColor(Color.rgb(104,62,162));
@@ -53,43 +49,23 @@ public class Main extends Activity {
       });
     }
     setContentView(holder);
-    WebSettings w=web.getSettings();
-    w.setJavaScriptEnabled(true);
-    w.setAllowFileAccess(false);w.setAllowContentAccess(false);
-    w.setAllowFileAccessFromFileURLs(false);w.setAllowUniversalAccessFromFileURLs(false);
-    w.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-    w.setSupportMultipleWindows(false);w.setJavaScriptCanOpenWindowsAutomatically(false);
-    w.setGeolocationEnabled(false);w.setDomStorageEnabled(false);w.setCacheMode(WebSettings.LOAD_NO_CACHE);
-    web.setWebViewClient(new WebViewClient(){
-      @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
-        String url=request.getUrl().toString(),mime=Guard.mime(url,request.isForMainFrame(),request.getMethod());
-        if(mime!=null)try{
-          WebResourceResponse response=new WebResourceResponse(mime,mime.equals("font/ttf")?null:"UTF-8",getAssets().open(url.substring(Guard.BASE.length())));
-          java.util.Map<String,String> headers=new java.util.HashMap<>();
-          headers.put("X-Content-Type-Options","nosniff");
-          headers.put("Cache-Control","no-store");
-          headers.put("Content-Security-Policy","frame-ancestors 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'");
-          response.setResponseHeaders(headers);
-          return response;
-        }catch(IOException e){Diagnostics.report(Main.this,"asset",e);}
-        return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",null,new ByteArrayInputStream(new byte[0]));
-      }
-      @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
-      @Override public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
-      @Override public void onPageStarted(WebView w,String url,Bitmap icon){
+    DiaryWebView.configure(web,new DiaryWebView.Lifecycle(){
+      public void starting(WebView view,String url){
         loaded=false;ticket=null;
-        if(!Guard.HOME.equals(url)){w.stopLoading();finish();}
+        if(!Guard.HOME.equals(url)){view.stopLoading();finish();}
       }
-      @Override public void onPageFinished(WebView w,String url){
-        // Only the exact local main document receives the per-document capability.
-        if(!closed&&!loaded&&Guard.HOME.equals(url)&&url.equals(w.getUrl())){
+      public void finished(WebView view,String url){
+        if(!closed&&!loaded&&Guard.HOME.equals(url)&&url.equals(view.getUrl())){
           ticket=UUID.randomUUID().toString();loaded=true;
-          w.postWebMessage(new WebMessage(ticket),Uri.parse("https://appassets.androidplatform.net"));
+          view.postWebMessage(new WebMessage(ticket),Uri.parse("https://appassets.androidplatform.net"));
           route();
         }
       }
+      public void rendererLost(){
+        loaded=false;ticket=null;
+        finish();
+      }
     });
-    web.setWebChromeClient(new WebChromeClient());
     web.addJavascriptInterface(new Bridge(),"NativeDiary");
     web.loadUrl(Guard.HOME);
   }
@@ -123,26 +99,42 @@ public class Main extends Activity {
   @Override protected void onResume(){
     super.onResume();
     if(loaded&&!accounts.current().isEmpty()&&!accounts.awake()){
-      accounts.release();clearFiles();js("cleanState();loggedIn=false;register=false;authScreen()");
+      accounts.release();documents.clear();clearNotifications();
+      js("cleanState();loggedIn=false;register=false;authScreen()");
     }else if(loaded)js("refreshDay()");
   }
   @Override protected void onStop(){accounts.park();super.onStop();}
   @Override protected void onDestroy(){
-    closed=true;loaded=false;ticket=null;clearFiles();accounts.release();
+    closed=true;loaded=false;ticket=null;documents.clear();accounts.release();
     web.removeJavascriptInterface("NativeDiary");
     ((ViewGroup)web.getParent()).removeView(web);web.destroy();
     super.onDestroy();
   }
   @Override public void onBackPressed(){web.evaluateJavascript("goBack()",v->{if(!"true".equals(v))finish();});}
-  private void clearFiles(){pending=null;picker=-1;restored=null;}
-  void pick(Intent i,int what,long session){
+  private void clearNotifications(){getSystemService(NotificationManager.class).cancelAll();}
+  private void pick(Intent intent,int kind,long generation,byte[] bytes){
     runOnUiThread(()->{
-      if(!current(session)||picker!=-1)return;
-      picker=session;
-      try{startActivityForResult(i,what);}catch(Exception e){clearFiles();error("picker",e);}
+      if(!current(generation)){
+        if(bytes!=null)Arrays.fill(bytes,(byte)0);
+        return;
+      }
+      DocumentSession.Request request=documents.begin(kind,generation,bytes,intent.getBooleanExtra("locale.en",false));
+      if(request==null){
+        if(bytes!=null)Arrays.fill(bytes,(byte)0);
+        if(kind==DocumentSession.GALLERY||kind==DocumentSession.PHOTO)js("imageCancelled()",generation);
+        js("fileError()",generation);
+        return;
+      }
+      try{startActivityForResult(intent,request.code);}
+      catch(Exception e){
+        DocumentSession.Request failed=documents.complete(request.code);
+        if(failed!=null)failed.clear();
+        if(kind==DocumentSession.GALLERY||kind==DocumentSession.PHOTO)js("imageCancelled()",generation);
+        Diagnostics.report(this,"picker",e);
+        js("fileError()",generation);
+      }
     });
   }
-  private void error(String stage,Throwable e){Diagnostics.report(this,stage,e);js("fileError()");}
   private void requestExact(){
     if(Build.VERSION.SDK_INT>=31&&!getSystemService(AlarmManager.class).canScheduleExactAlarms())runOnUiThread(()->{
       try{startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));}
@@ -162,7 +154,9 @@ public class Main extends Activity {
     private boolean ok(String cap){return !closed&&loaded&&cap!=null&&cap.equals(ticket);}
     @JavascriptInterface public String authenticate(String cap,String name,String secret,boolean signup){
       if(!ok(cap))return "error";
-      return accounts.authenticate(name,secret,signup);
+      String result=accounts.authenticate(name,secret,signup);
+      if("ok".equals(result)){documents.clear();clearNotifications();}
+      return result;
     }
     @JavascriptInterface public boolean write(String cap,String contents){
       if(!ok(cap)||accounts.current().isEmpty()||!Guard.fits(contents,Backup.MAX)||!contents.startsWith("{")||!contents.endsWith("}"))return false;
@@ -180,15 +174,19 @@ public class Main extends Activity {
       switch(method){
         case "configured":return Boolean.toString(p.getBoolean("configured",false));
         case "legacy":return Boolean.toString(!p.getString("data","").isEmpty());
-        case "account":accounts.resume();return accounts.current();
+        case "account":
+          if(!accounts.resume()&&accounts.current().isEmpty())clearNotifications();
+          return accounts.current();
         case "wait":return String.valueOf(accounts.retrySeconds());
       }
       if(accounts.current().isEmpty())return "";
       switch(method){
+        case "recentsSupported":return Boolean.toString(PreviewPrivacy.supported());
+        case "recentsHidden":return Boolean.toString(PreviewPrivacy.hidden(Main.this));
         case "snapshot":return Boolean.toString(accounts.hasSnapshot());
         case "read":return accounts.read();
         case "remembered":return Boolean.toString(accounts.remembered());
-        case "restore":String raw=restored;restored=null;return raw;
+        case "restore":return documents.take(accounts.generation());
         case "exact":return Boolean.toString(Build.VERSION.SDK_INT<31||getSystemService(AlarmManager.class).canScheduleExactAlarms());
         case "allowed":
           NotificationManager nm=getSystemService(NotificationManager.class);
@@ -203,17 +201,21 @@ public class Main extends Activity {
       switch(method){
         case "opened":runOnUiThread(()->deliverRoute());break;
         case "logout":
-          clearFiles();
           boolean removed=accounts.logout();
-          getSystemService(NotificationManager.class).cancelAll();
+          documents.clear();clearNotifications();
           return removed;
+        case "privateRecents":case "visibleRecents":
+          if(!PreviewPrivacy.save(Main.this,"privateRecents".equals(method)))return false;
+          runOnUiThread(()->{if(!closed)PreviewPrivacy.apply(Main.this);});
+          return true;
         case "requestExact":requestExact();break;
         case "request":request();break;
-        case "photo":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),10,session);break;
+        case "photo":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),DocumentSession.PHOTO,session,null);break;
+        case "galleryPhoto":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),DocumentSession.GALLERY,session,null);break;
         case "exportSnapshot":runOnUiThread(()->password(null,en,session,true));break;
         case "discardSnapshot":return accounts.discardSnapshot();
         case "exportData":runOnUiThread(()->password(null,en,session,false));break;
-        case "importData":english=en;pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),12,session);break;
+        case "importData":pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra("locale.en",en),DocumentSession.IMPORT,session,null);break;
         case "print":runOnUiThread(()->{if(current(session))getSystemService(PrintManager.class).print("PawDiary",web.createPrintDocumentAdapter("PawDiary"),null);});break;
         default:return false;
       }
@@ -233,7 +235,10 @@ public class Main extends Activity {
     f.setHint(hint);f.setSaveEnabled(false);f.setSingleLine(true);return f;
   }
   private void password(byte[] file,boolean en,long id,boolean snapshot){
-    if(!current(id))return;
+    if(!current(id)){
+      if(file!=null)Arrays.fill(file,(byte)0);
+      return;
+    }
     boolean export=file==null;
     LinearLayout group=new LinearLayout(this);group.setOrientation(LinearLayout.VERTICAL);
     group.setLayoutDirection(en?View.LAYOUT_DIRECTION_LTR:View.LAYOUT_DIRECTION_RTL);
@@ -244,7 +249,12 @@ public class Main extends Activity {
       .setTitle(en?"Encrypted backup":"پشتیبان رمزگذاری‌شده")
       .setMessage(export?(en?"Choose a separate password (10–128 characters). Keep it safe. It cannot be recovered.":"رمز جداگانه‌ای با ۱۰ تا ۱۲۸ نویسه انتخاب کن. بدون این رمز بازیابی فایل ممکن نیست."):(en?"Enter the password used to export this file.":"رمز زمان ساخت این فایل رو وارد کن."))
       .setView(group).setNegativeButton(en?"Cancel":"انصراف",null).setPositiveButton(en?"Continue":"ادامه",null).create();
-    dialog.setOnDismissListener(d->{a.getText().clear();b.getText().clear();});
+    // Transfer the imported buffer to the worker only after the password dialog is accepted.
+    final boolean[] accepted={false};
+    dialog.setOnDismissListener(d->{
+      a.getText().clear();b.getText().clear();
+      if(!accepted[0]&&file!=null)Arrays.fill(file,(byte)0);
+    });
 
     dialog.show();
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -252,7 +262,7 @@ public class Main extends Activity {
       if(a.length()<10){a.setError(en?"Use at least 10 characters":"حداقل ۱۰ نویسه وارد کن");return;}
       if(export&&!TextUtils.equals(a.getText(),b.getText())){b.setError(en?"Passwords differ":"رمزها یکسان نیستند");return;}
       char[] pass=new char[a.length()];a.getText().getChars(0,a.length(),pass,0);
-      dialog.dismiss();js("backupBusy()");
+      accepted[0]=true;dialog.dismiss();js("backupBusy()",id);
       new Thread(()->{
         try{
           if(!current(id))return;
@@ -260,81 +270,85 @@ public class Main extends Activity {
             String raw=snapshot?accounts.snapshot():accounts.read();
             Guard.document(raw,false);
             byte[] data=Backup.encrypt(raw,pass);
-            if(!current(id))return;
-            pending=data;
             pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-              .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,(snapshot?"PawDiary-before-06-":"PawDiary-")+java.time.LocalDate.now()+".pawbackup"),11,id);
+              .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,(snapshot?"PawDiary-before-06-":"PawDiary-")+java.time.LocalDate.now()+".pawbackup"),DocumentSession.EXPORT,id,data);
           }else stage(Backup.decrypt(file,pass),false,id);
         }catch(Exception|OutOfMemoryError e){
           Diagnostics.report(this,"backup",e);
-          if(current(id))js(export?"fileError()":"backupInvalid()");
-        }finally{Arrays.fill(pass,'\0');}
+          if(current(id))js(export?"fileError()":"backupInvalid()",id);
+        }finally{
+          Arrays.fill(pass,'\0');
+          if(file!=null)Arrays.fill(file,(byte)0);
+        }
       }).start();
     });
   }
   private void stage(String raw,boolean legacy,long id)throws Exception{
     if(legacy&&raw.startsWith("\uFEFF"))raw=raw.substring(1);
     Guard.document(raw,false);
-    if(!current(id))return;
-    restored=raw;
-    js("receiveBackup("+legacy+")");
+    final String validated=raw;
+    runOnUiThread(()->{
+      if(!current(id))return;
+      if(documents.stage(id,validated))js("receiveBackup("+legacy+")",id);
+      else js("fileError()",id);
+    });
   }
-  private byte[] image(Uri uri)throws Exception{
-    byte[] data;
-    try(InputStream in=getContentResolver().openInputStream(uri)){data=Backup.read(in,16000000);}
-    Bitmap bmp;
-    if(Build.VERSION.SDK_INT>=28){
-      bmp=ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data)),(dec,info,src)->{
-        int w=info.getSize().getWidth(),h=info.getSize().getHeight();
-        if(!Guard.dimensions(w,h)||info.isAnimated())throw new IllegalArgumentException();
-        dec.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-        dec.setTargetSampleSize(Math.max(1,(Math.max(w,h)+719)/720));
-      });
-    }else{
-      BitmapFactory.Options opts=new BitmapFactory.Options();
-      opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,opts);
-      if(!Guard.dimensions(opts.outWidth,opts.outHeight))throw new IOException();
-      int high=Math.max(opts.outWidth,opts.outHeight);
-      opts.inSampleSize=1;while(high/opts.inSampleSize>720)opts.inSampleSize*=2;
-      opts.inJustDecodeBounds=false;
-      bmp=BitmapFactory.decodeByteArray(data,0,data.length,opts);
+  @Override protected void onActivityResult(int code,int result,Intent intent){
+    super.onActivityResult(code,result,intent);
+    DocumentSession.Request request=documents.complete(code);
+    if(request==null)return;
+    long generation=request.generation;
+    int kind=request.kind;
+    if(!current(generation)){request.clear();return;}
+    if(result!=RESULT_OK||intent==null||intent.getData()==null){
+      request.clear();
+      if(kind==DocumentSession.GALLERY||kind==DocumentSession.PHOTO)js("imageCancelled()",generation);
+      return;
     }
-    if(bmp==null)throw new IOException();
-    try{
-      ByteArrayOutputStream out=new ByteArrayOutputStream();
-      if(bmp.getWidth()>1440||bmp.getHeight()>1440||!bmp.compress(Bitmap.CompressFormat.JPEG,82,out)||out.size()>1000000)throw new IOException();
-      return out.toByteArray();
-    }finally{bmp.recycle();}
-  }
-  @Override protected void onActivityResult(int code,int result,Intent i){
-    super.onActivityResult(code,result,i);
-    long id=picker;picker=-1;
-    byte[] data=pending;pending=null;
-    if(!current(id)||result!=RESULT_OK||i==null||i.getData()==null)return;
-    Uri uri=i.getData();
-    if(!"content".equals(uri.getScheme())){js("fileError()");return;}
+    Uri uri=intent.getData();
+    if(!"content".equals(uri.getScheme())){
+      request.clear();
+      if(kind==DocumentSession.GALLERY||kind==DocumentSession.PHOTO)js("imageCancelled()",generation);
+      js("fileError()",generation);
+      return;
+    }
     new Thread(()->{
       try{
-        ContentResolver cr=getContentResolver();
-        if(code==10){
-          String base=java.util.Base64.getEncoder().encodeToString(image(uri));
-          if(current(id))js("savePhoto('"+base+"')");
-        }else if(code==11){
-          if(data==null||!current(id))return;
-          try(OutputStream out=cr.openOutputStream(uri,"wt")){out.write(data);out.flush();}
-          if(current(id))js("fileDone()");
-        }else if(code==12){
+        if(!current(generation))return;
+        ContentResolver resolver=getContentResolver();
+        if(kind==DocumentSession.PHOTO||kind==DocumentSession.GALLERY){
+          byte[] jpeg=DocumentImages.readJpeg(resolver,uri);
+          try{
+            String base=java.util.Base64.getEncoder().encodeToString(jpeg);
+            if(current(generation))js((kind==DocumentSession.GALLERY?"saveGalleryPhoto('":"savePhoto('")+base+"')",generation);
+          }finally{Arrays.fill(jpeg,(byte)0);}
+        }else if(kind==DocumentSession.EXPORT){
+          if(request.bytes==null)throw new IOException();
+          try(OutputStream out=resolver.openOutputStream(uri,"wt")){
+            if(out==null)throw new IOException();
+            out.write(request.bytes);
+          }
+          js("fileDone()",generation);
+        }else if(kind==DocumentSession.IMPORT){
           byte[] bytes;
-          try(InputStream in=cr.openInputStream(uri)){bytes=Backup.read(in,Backup.FILE_MAX);}
-          if(Backup.encrypted(bytes))runOnUiThread(()->password(bytes,english,id,false));
-          else try{stage(Backup.utf8(bytes),true,id);}finally{Arrays.fill(bytes,(byte)0);}
+          try(InputStream in=resolver.openInputStream(uri)){bytes=Backup.read(in,Backup.FILE_MAX);}
+          boolean handedOff=false;
+          try{
+            if(Backup.encrypted(bytes)){
+              runOnUiThread(()->password(bytes,request.english,generation,false));
+              handedOff=true;
+            }else stage(Backup.utf8(bytes),true,generation);
+          }finally{if(!handedOff)Arrays.fill(bytes,(byte)0);}
         }
       }catch(Exception|OutOfMemoryError e){
-        if(current(id)){
+        if(current(generation)){
           Diagnostics.report(this,"document",e);
-          js(code==10?"photoError()":code==12?"backupInvalid()":"fileError()");
+          if(kind==DocumentSession.GALLERY||kind==DocumentSession.PHOTO)js("imageCancelled()",generation);
+          String error=kind==DocumentSession.IMPORT?"backupInvalid()":
+            kind==DocumentSession.EXPORT?"fileError()":"photoError()";
+          js(error,generation);
         }
-      }
+      }finally{request.clear();}
     }).start();
   }
 }

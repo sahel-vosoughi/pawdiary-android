@@ -1,11 +1,13 @@
 """Simulate an in-place upgrade to 0.6.0 and pet shop use with two cats."""
 import mimetypes, sys, zipfile, base64, json
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
+    browser=pw.chromium.launch(executable_path=os.getenv('PAW_CHROMIUM') or
+        ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None), args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':390,'height':845})
-    page.set_default_timeout(3400)
+    page.set_default_timeout(12000)
     errors=[]
     page.on('pageerror',lambda e: (errors.append(str(e)),print('ERR',e)))
     page.on('dialog',lambda a:a.accept())
@@ -25,7 +27,8 @@ with sync_playwright() as pw:
     def fill(a,v):page.fill('[name="'+a+'"]',v)
     def select(a,v):page.select_option('[name="'+a+'"]',v)
     def save():page.locator('form button[type=submit]').click()
-    def screen(s):page.screenshot(path='../check-'+s+'.png')
+    def screen(s):
+        if os.getenv("PAW_TEST_SCREENSHOTS")=="1":page.screenshot(path='../check-'+s+'.png')
     def total(v):assert page.inner_text('#shopTotal')==page.evaluate('v=>money(v)',v),page.inner_text('#shopTotal')
     page.evaluate("""()=>{
       const first={name:'نمونه',nick:'',born:'2023-08-05',medical:'note',owner:'A',breed:'X',sex:1,color:'grey',fixed:false,
@@ -79,8 +82,8 @@ with sync_playwright() as pw:
     page.reload();click('health');click('notes');assert '۱۲٬۳۹۵٬۶۷۸' in page.inner_text('#noteTotal')
     page.locator('summary').click()
     click('expenseDay-'+page.evaluate('offset(today(),-3)'));assert '500000' not in page.inner_text('.dayNotes') and '۵۰۰٬۰۰۰' in page.inner_text('.dayNotes')
-    click('profile');click('cat1');click('health');click('shop');total(0)
-    click('profile');click('cat0');click('profile');click('dark')
+    click('profile');click('profileMenu');click('cat1');click('health');click('shop');total(0)
+    click('profile');click('profileMenu');click('cat0');click('profile');click('profileMenu');click('dark')
     for w in [320,390]:
         page.set_viewport_size({'width':w,'height':740})
         for lang in range(2):

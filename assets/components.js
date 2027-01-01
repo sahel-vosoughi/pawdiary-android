@@ -21,6 +21,7 @@ const renderMarkup=(()=>{
 })()
 const root=document.getElementById('diary'),q=x=>root.querySelector(x),phone=q('.pd')
 const shapes={
+menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
 cat:'<path d="M3 11 3.2 4Q3 2 5 3l4 3q3-1 6 0l4-3q2-1 2 1v7c4 13-22 13-18 0Z" fill="var(--wash)"/><path d="M8 11v1m8-1v1m-6 2q2 2 4 0M2 14l3 1m17-1-3 1"/>',
 home:'<path d="M3 10 10 4q2-2 4 0l7 6v9q0 2-2 2h-4v-6H9v6H5q-2 0-2-2Z"/>',
 food:'<path d="M2 12h20l-3 7H5L2 12Zm4 7v2h12v-2M4 12q-1-5 4-5c0-5 7-5 8 0q5-1 4 5m-11-2 1-1m4 0 1 1"/>',

@@ -40,3 +40,9 @@ desktop.ini
 backups/
 *-backup.json
 *.log
+
+*.pawbackup
+
+# Local signing and encrypted credentials
+*.dpapi
+*.p7m

@@ -60,21 +60,33 @@ function sync(){
  }
  draw()
 }
+function alertType(kind){
+ const labels={
+  feed:t('وقت غذا','Meal time'),weight:t('یادآور وزن‌کشی','Weigh-in reminder'),
+  medicine:t('یادآور دارو','Medication reminder'),care:t('یادآور مراقبت','Care reminder')
+ }
+ return labels[kind]||labels.care
+}
 function events(){
  const out=[]
  db.cats.forEach((c,i)=>{
-  const add=(time,body,section='health',date='')=>{if(time)out.push({cat:i,time,date,body,section,title:'PawDiary · '+(c.nick||c.name)})}
+  const add=(time,body,kind,section='health',date='')=>{
+   if(time)out.push({cat:i,time,date,body,kind,section,title:'PawDiary · '+(c.nick||c.name)})
+  }
   out.push(...feedingEvents(c,i))
-  if(c.weightOn)add(c.wTime,t('وزن امروز چقدره؟','What is today’s weight?'),'weight')
-  if(c.reviewOn)add(c.review,t('امروز چه داروهایی مصرف شده؟','Review today’s medication log.'))
-  c.meds.forEach((m,j)=>{if(!c.hidden.includes(j))add(c.times[j],t('بررسی نوبت دارو · ','Check medication · ')+m)})
-  c.care.forEach(x=>{if(x.next)add(x.time,t('یادآوری · ','Reminder · ')+x.name,'health',x.next)})
+  if(c.weightOn)add(c.wTime,t('وزن امروز چقدره؟','What is today’s weight?'),'weight','weight')
+  if(c.reviewOn)add(c.review,t('امروز چه داروهایی مصرف شده؟','Review today’s medication log.'),'medicine')
+  c.meds.forEach((m,j)=>{if(!c.hidden.includes(j))add(c.times[j],t('بررسی نوبت دارو · ','Check medication · ')+m,'medicine')})
+  c.care.forEach(x=>{if(x.next)add(x.time,t('یادآوری · ','Reminder · ')+x.name,'care','health',x.next)})
   ;(c.activities||[]).forEach((v,j)=>{
-   if(!v.done&&v.alert)out.push({cat:i,section:'calendar',time:v.time,date:v.date,title:'PawDiary · '+(c.nick||c.name),body:careLabels()[v.type]+' · '+tm(v.time),slot:'activity'+j})
+   if(!v.done&&v.alert)out.push({cat:i,section:'calendar',kind:'care',time:v.time,date:v.date,title:'PawDiary · '+(c.nick||c.name),body:careLabels()[v.type]+' · '+tm(v.time),slot:'activity'+j})
   })
  })
- if(!db.showDetails)for(const e of out){
-  e.title='PawDiary';e.body=t('برای دیدن یادآور، برنامه را باز کن.','Open PawDiary to check your reminder.')
+ for(const e of out){
+  e.locale=en?'en':'fa'
+  if(db.alertDetails===false){
+   e.title='PawDiary';e.body=alertType(e.kind)
+  }
  }
  return out
 }
@@ -82,6 +94,8 @@ function openCare(i,section){if(db.cats[i]){db.index=i;day=today();tab=section;b
 function refreshDay(){if(tab==='schedule'&&q('#mealAccess'))renderMarkup(q('#mealAccess'),notificationControls(),'replace');if(lastDay!==today()){const roll=day===lastDay;lastDay=today();if(roll&&['home','health','food','stats','schedule'].includes(tab)){day=lastDay;bind();draw()}}if(tab==='alarms'&&!q('form:focus-within'))draw()}
 setInterval(refreshDay,60000)
 function goBack(){
+ if(tab==='galleryPhoto'){tab='gallery';draw();return true}
+ if(['profileMenu','gallery','setup'].includes(tab)&&cat){tab='profile';draw();return true}
  if(tab==='shopForm'){tab='shop';draw();return true}
  if(tab==='careForm'){tab=careFrom;draw();return true}
  if(['shop','careMonth','vetHistory','medColor'].includes(tab)){tab='health';draw();return true}
@@ -104,25 +118,14 @@ function setup(){
  return box('<div class="flex">'+ic('cat',38)+'<h2>'+(c.name?t('ویرایش پروفایل','Edit profile'):t('با گربه‌ات آشنا بشیم','Meet your cat'))+'</h2></div><small>'+t('تاریخ تولد رو به شمسی وارد کن.','Enter the birth date in the Solar Hijri calendar.')+'</small>','tint')+
  formBox(textField(t('اسم شما','Your name'),'owner',c.owner||cat?.owner,true)+textField(t('اسم گربه','Cat name'),'name',c.name,true)+textField(t('اسم صمیمی','Nickname'),'nick',c.nick)+dateInput(t('تاریخ تولد','Birth date'),'born',c.born)+
  '<div class="pair">'+textField(t('نژاد','Breed'),'breed',c.breed)+textField(t('رنگ','Color'),'color',c.color)+'</div>'+select(t('جنسیت','Sex'),'sex',sexList(),c.sex)+
- check(t('عقیم شده','Neutered'),'fixed',c.fixed)+textField(t('بیماری، حساسیت یا رژیم درمانی','Conditions, allergies or veterinary diet'),'medical',c.medical)+
+ check(t('عقیم شده','Neutered'),'fixed',c.fixed)+textField(t('شمارهٔ میکروچیپ (اختیاری)','Microchip number (optional)'),'chip',c.chip)+textField(t('بیماری، حساسیت یا رژیم درمانی','Conditions, allergies or veterinary diet'),'medical',c.medical)+
  (!c.name?numberField(t('وزن فعلی به کیلوگرم (اختیاری)','Current kg (optional)'),'firstWeight'):'')
  ,cat?'profile':'')+(!cat?btn('import',t('بازیابی پشتیبان','Restore backup'))+btn('logout',t('خروج','Sign out')):'')
 }
-function profile(){
- return box('<div class="flex">'+photo(true)+txt(safe(cat.name),[catSummary(),safe(cat.color)].filter(Boolean).join(' · '))+'</div>'+
- ageInfo()+
- txt(t('مراقب','Caregiver'),safe(cat.owner))+(cat.medical?txt(t('سابقهٔ پزشکی','Medical notes'),safe(cat.medical)):'')+
- '<div class="pair">'+btn('photo',t('انتخاب عکس','Choose photo'))+btn('setup',t('ویرایش','Edit'))+'</div>'+(cat.photo?btn('clearphoto',t('حذف عکس','Remove photo'),'note'):'')
- )+box(pair(txt(t('حساب کاربری','Account'),safe(Diary.account())),btn('logout',t('خروج','Sign out'),'action rose'))+'<small>'+(Diary.remembered?.()?t('روی این دستگاه وارد می‌مانی. برای پایان ورود ذخیره‌شده «خروج» را بزن.','You stay signed in on this device until you sign out.'):t('حفظ ورود روی این دستگاه در دسترس نیست.','Persistent sign-in is unavailable on this device.'))+'</small>')+box(h(t('گربه‌های من','My cats'))+db.cats.map((c,i)=>btn('cat'+i,(db.index===i?'✓ ':'')+safe(c.nick||c.name))).join('')+btn('addcat',ic('plus',17)+t('گربهٔ جدید','Add cat'),'solid'))+
- box(h(t('تنظیمات','Settings'))+'<div class="pair">'+btn('alarms',t('یادآورها','Reminders'))+btn('calendar',greg?t('نمایش شمسی','Show Solar Hijri'):t('نمایش میلادی','Show Gregorian'))+btn('dark',db.dark?t('تم روشن','Light theme'):t('تم تیره','Dark theme'))+btn('stats',t('گزارش و نمودار','Reports'))+'</div>')+
- box(h(t('پشتیبان محلی','Local backup'))+'<small>'+t('پشتیبان با رمز جداگانه ذخیره می‌شه. فایل‌های JSON قدیمی هم قابل بازیابی هستن.','New backups use a separate password. Older JSON backups can also be restored.')+'</small><div class="pair">'+btn('export',t('ذخیرهٔ فایل','Export file'))+btn('import',t('بازیابی','Restore'))+'</div>'+
- (Diary.snapshot?.()?'<details><summary>'+t('نسخهٔ پیش از ارتقا','Pre-upgrade copy')+'</summary><small>'+t('سوابق قبل از اولین تغییر در نسخهٔ ۰٫۶. ذخیرهٔ این کپی سوابق فعلی را تغییر نمی‌دهد.','Records before the first change in 0.6. Exporting this copy leaves your current diary intact.')+'</small>'+btn('exportSnapshot',t('ذخیرهٔ کپی قدیمی','Export older copy'))+btn('discardSnapshot',t('حذف کپی قدیمی','Discard older copy'),'note')+'</details>':''))
-}
-function savePhoto(base){if(cat&&/^[A-Za-z0-9+/=]+$/.test(base)){cat.photo=base;sync()}}
 function alarms(){
  return box(h(t('اعلان‌های گوشی','Phone notifications'))+btn('schedule',ic('clock',18)+slotTitle())+btn('request',Diary.allowed()?t('تنظیمات اعلان اندروید','Android notification settings'):t('اجازهٔ اعلان‌ها','Allow notifications'),'solid')+
  '<small>'+t('Android ممکنه به‌خاطر صرفه‌جویی باتری اعلان رو دیرتر نشون بده. برای داروهای حساس به زمان، هشدار پشتیبان تنظیم کن.','Android may delay alerts to conserve battery. Use a backup alarm for time-critical medication.')+'</small>')+
- formBox(check(t('نمایش نام و جزئیات در اعلان‌های این حساب','Show names and details in notifications for this account'),'showDetails',db.showDetails===true)+'<small>'+t('اگر خاموش باشد، متن اعلان عمومی است.','When off, reminders use generic text.')+'</small>'+check(t('وزن‌کشی روزانه','Daily weight'),'weightOn',cat.weightOn)+timeInput(t('ساعت وزن‌کشی','Weigh-in'),'wTime',cat.wTime,true)+
+ formBox(check(t('نمایش نام و جزئیات در اعلان‌های این حساب','Show names and details in notifications for this account'),'alertDetails',db.alertDetails!==false)+'<small>'+t('اگر خاموش باشه یا گوشی قفل باشه، فقط نوع یادآور نمایش داده می‌شه.','When off or when the phone is locked, only the reminder type appears.')+'</small>'+check(t('وزن‌کشی روزانه','Daily weight'),'weightOn',cat.weightOn)+timeInput(t('ساعت وزن‌کشی','Weigh-in'),'wTime',cat.wTime,true)+
  check(t('مرور داروها','Review medicines'),'reviewOn',cat.reviewOn)+timeInput(t('ساعت مرور','Review time'),'review',cat.review,true)+
  (active().length?h(t('یادآور روزانهٔ هر دارو','Daily medicine reminders'))+'<small>'+t('برای خاموش کردن، ساعت را خالی بگذار.','Leave blank to disable.')+'</small>'+active().map(i=>timeInput(medName(i),'med'+i,cat.times[i]||'')).join(''):'')
  ,'health')
@@ -242,7 +245,7 @@ function draw(){
  renderMarkup(q('.top'),'<div class="brand flex">'+ic('cat',30)+'<span><strong>Paw</strong>Diary</span></div><div class="flex">'+(cat?btn('stats',t('نمودارها','Charts'),'note'):'')+btn('lang',t('EN','فا'),'')+'</div>')
  const dates=['home','food','quick','health','stats','notes','weight','med','meal0','meal1','water','bcs']
  renderMarkup(q('.daybar'),cat&&dates.includes(tab)?pair(btn('prev',en?'‹':'›','action','aria-label="'+t('روز قبل','Previous day')+'"'),btn('date',(day===today()?t('امروز · ','Today · '):'')+dt(atDay(day)),'note')+btn('next',en?'›':'‹','action','aria-label="'+t('روز بعد','Next day')+'"')):'')
- const pages={shop,shopForm,careMonth,careForm,vetHistory,medColor,schedule,scheduleEdit,setup,addcat:setup,home,food:foodpage,health,profile,stats,alarms,notes,prevent:preventive,bcs,planner,date:calendar}
+ const pages={shop,shopForm,careMonth,careForm,vetHistory,medColor,schedule,scheduleEdit,setup,addcat:setup,home,food:foodpage,health,profile,profileMenu,gallery,galleryPhoto,stats,alarms,notes,prevent:preventive,bcs,planner,date:calendar}
  const content=(pages[tab]||edit)()
  renderMarkup(q('.live'),content)
  if(tab==='scheduleEdit')updateFeedingTotals()
@@ -254,7 +257,7 @@ function draw(){
  return btn(a,(i===4?(cat?.photo?photo():ic('cat')):ic(['home','food','plus','health'][i],i===2?27:22))+(i===2?'':label),i===2?'mainadd':'','aria-label="'+label+'" '+((a===tab||(a==='health'&&['shop','shopForm','careMonth','careForm','vetHistory','medColor'].includes(tab)))?'aria-current="page"':''))
  }).join(''))
  if(cat?.photo)root.querySelectorAll('.photo').forEach(p=>p.style.backgroundImage='url(data:image/jpeg;base64,'+cat.photo+')')
- else if(q('.bigphoto'))renderMarkup(q('.bigphoto'),ic('cat',54),'replace')
+ paintProfileImages()
 }
 root.addEventListener('input',e=>{
  if(e.target.name==='born'||e.target.placeholder==='1402/05/14')e.target.value=e.target.value.replace(/[۰-۹٠-٩]/g,x=>x.charCodeAt(0)%16)
@@ -269,6 +272,7 @@ function handleAction(a,target){
   }
   return true
  }
+ if(profileAction(a))return true
  if(shopAction(a))return true
  if(careAction(a))return true
  if(scheduleAction(a,target))return true
@@ -278,12 +282,11 @@ function handleAction(a,target){
   const scroll=q('.live').scrollTop
   renderMarkup(q('.live'),profile())
   if(cat.photo)q('.bigphoto').style.backgroundImage='url(data:image/jpeg;base64,'+cat.photo+')'
-  else renderMarkup(q('.bigphoto'),ic('cat',54),'replace')
-  q('.live').scrollTop=scroll;return true
+  paintProfileImages()
+  q('.live').scrollTop=scroll;q('[data-do=age]').focus({preventScroll:true});return true
  }
  if(a==='modeGrams'||a==='modeKcal'){changeMode(a==='modeGrams');return true}
  if(a==='addType'){saveType();return true}
- if(a==='photo'){Diary.photo();return true}
  if(a==='clearphoto'){cat.photo=''}
  else if(a==='export'){
   try{validate(Diary.read(),true);Diary.exportData()}
@@ -317,6 +320,11 @@ function handleAction(a,target){
  sync();return true
 }
 function handleForm(f){
+ if(tab==='galleryPhoto'){
+  const item=galleryItems()[galleryIndex],caption=String(f.get('caption')||'').trim()
+  if(item&&caption.length<=80){item.caption=caption;sync()}
+  return true
+ }
  if(tab==='shopForm'){savePurchase(f);return true}
  if(tab==='notes'){saveJournal(f);return true}
  if(tab==='careForm'){storeCare(f);return true}
@@ -328,6 +336,8 @@ function handleForm(f){
   if(!get('name')||!get('owner')||(get('born')&&(!born||born>today())))return warn()
   const profile={born,sex:+get('sex'),fixed:f.has('fixed')}
   for(const k of ['name','owner','nick','medical','color','breed'])profile[k]=get(k)
+  if(get('chip').length>80)return warn()
+  if(get('chip')||(tab==='setup'&&cat?.chip))profile.chip=get('chip')
   if(!cat||tab==='addcat'){
    db.index=db.cats.length
    db.cats.push({...profile,meds:[],hidden:[],days:{},care:[],times:{},review:'23:30',wTime:'10:00',reviewOn:true,weightOn:true,photo:''})
@@ -335,7 +345,7 @@ function handleForm(f){
    tab='alarms'
   }else{Object.assign(cat,profile);tab='profile'}
  }else if(tab==='alarms'){
-  db.showDetails=f.has('showDetails')
+  db.alertDetails=f.has('alertDetails')
   cat.weightOn=f.has('weightOn');cat.reviewOn=f.has('reviewOn');cat.wTime=get('wTime');cat.review=review=get('review')
   active().forEach(i=>cat.times[i]=get('med'+i));tab='home'
   if((cat.reviewOn||cat.weightOn||active().some(i=>cat.times[i]))&&!Diary.allowed())Diary.request()
@@ -366,12 +376,13 @@ function importShape(x){
   check(Array.isArray(a)&&a.length<=max)
   if(keys)for(const v of a)fields(v,keys)
  }
- fields(x,'schema cats index en dark greg showDetails')
- for(const k of ['en','dark','greg','showDetails'])check(x[k]===undefined||typeof x[k]==='boolean')
+ fields(x,'schema cats index en dark greg showDetails alertDetails')
+ for(const k of ['en','dark','greg','showDetails','alertDetails'])check(x[k]===undefined||typeof x[k]==='boolean')
  list(x.cats,64)
  let count=0
  for(const c of x.cats){
-  fields(c,'born sex fixed name owner nick medical color breed meds hidden days care times review wTime reviewOn weightOn photo plan types feedings purchases activities medColors')
+  fields(c,'born sex fixed name owner nick medical color breed meds hidden days care times review wTime reviewOn weightOn photo plan types feedings purchases activities medColors gallery chip')
+  list(c.gallery,GALLERY_LIMIT,'date caption photo')
   for(const k of ['fixed','reviewOn','weightOn'])check(typeof c[k]==='boolean')
   check(typeof c.born==='string'&&c.name.trim()&&c.owner.trim()&&c.photo.length<=1400000)
   if(c.photo)check(c.photo.length%4===0&&/^[/]9j[/][A-Za-z0-9+/]*={0,2}$/.test(c.photo))
@@ -414,6 +425,13 @@ function validate(raw,importing=false){
  ok(x.schema==='paw1'&&Array.isArray(x.cats)&&(idx(x.index,x.cats.length)||(!x.cats.length&&x.index===0)))
  for(const c of x.cats){
   ok([c.name,c.owner,c.breed,c.medical,c.color,c.nick].every(str)&&(!c.born||date(c.born))&&idx(c.sex,3))
+  ok(c.chip===undefined||typeof c.chip==='string'&&c.chip.length<=80)
+  if(c.gallery!==undefined){
+   ok(Array.isArray(c.gallery)&&c.gallery.length<=GALLERY_LIMIT)
+   for(const item of c.gallery){
+    ok(item&&date(item.date)&&typeof item.caption==='string'&&item.caption.length<=80&&isGalleryPhoto(item.photo))
+   }
+  }
   ok(typeof c.photo==='string'&&/^[A-Za-z0-9+/=]*$/.test(c.photo))
   ok(Array.isArray(c.meds)&&c.meds.every(str)&&Array.isArray(c.hidden)&&c.hidden.every(i=>idx(i,c.meds.length)))
   ok(time(c.wTime)&&time(c.review)&&Object.values(c.times).every(s=>s===''||time(s)))
@@ -513,6 +531,7 @@ function authSubmit(f){
  },40)
 }
 function cleanState(){
+ imageCancelled();galleryIndex=0
  pendingSlot=null
  db={schema:'paw1',cats:[],index:0,en,greg:false,dark:false}
  cat=null;record=null;logs=[];rx=[];weight=null;water=0;extra=[];hidden=new Set();tab='home';day=today();lastDay=day
@@ -576,9 +595,9 @@ if(window.NativeDiary){
    write:data=>peer.write(cap,data),
    schedule:data=>peer.schedule(cap,data)
   }
-  for(const name of ['configured','legacy','exact','allowed','remembered','snapshot'])api[name]=()=>query(name)==='true'
+  for(const name of ['configured','legacy','exact','allowed','remembered','snapshot','recentsSupported','recentsHidden'])api[name]=()=>query(name)==='true'
   for(const name of ['read','account','wait','restore'])api[name]=()=>query(name)
-  for(const name of ['opened','logout','request','requestExact','photo','exportData','exportSnapshot','discardSnapshot','importData','print'])api[name]=()=>peer.action(cap,name,en)
+  for(const name of ['opened','logout','request','requestExact','privateRecents','visibleRecents','photo','galleryPhoto','exportData','exportSnapshot','discardSnapshot','importData','print'])api[name]=()=>peer.action(cap,name,en)
   Object.defineProperty(window,'Diary',{value:Object.freeze(api)})
   openApp()
  }

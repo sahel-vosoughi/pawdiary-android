@@ -17,6 +17,14 @@ public class AlarmTimeTest {
     check("2026-12-17T23:59","23:30","2026-12-17","",null,z);
     check("2026-12-17T23:59","23:30","2026-12-19","","2026-12-19T23:30",z);
     check("2026-03-07T10:00","08:00","","","2026-03-08T08:00",ZoneId.of("America/New_York"));
+    long due=1704090000000L;
+    assert AlarmTime.dueForDelivery(true,false,due,due,false,z.getId(),z);
+    assert AlarmTime.dueForDelivery(false,true,due,due,false,z.getId(),z);
+    assert !AlarmTime.dueForDelivery(true,false,due,due,true,z.getId(),z);
+    assert !AlarmTime.dueForDelivery(true,false,due,due,false,"America/New_York",z);
+    assert !AlarmTime.dueForDelivery(false,true,due,due,false,"",z);
+    assert !AlarmTime.dueForDelivery(true,false,due,due-2000,false,z.getId(),z);
+    assert !AlarmTime.dueForDelivery(false,false,due,due,false,z.getId(),z);
     System.out.println("Daily recurrence, skip date, midnight, DST and one-off reminders passed.");
   }
 }

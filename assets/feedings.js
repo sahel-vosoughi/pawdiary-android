@@ -9,7 +9,7 @@ const feedingData=(s,c)=>tm(s.time)+' · '+slotLabel(s,c)+' · '+grams(s.g)
 function feedingEvents(c,i){
  const recorded=new Set((c.days[today()]?.logs||[]).map(m=>m.slot))
  return (c.feedings||[]).filter(s=>s.alert).map(s=>({
-   section:'feed',cat:i,date:'',time:s.time,slot:s.id,skip:recorded.has(s.id)?today():'',
+   section:'feed',kind:'feed',cat:i,date:'',time:s.time,slot:s.id,skip:recorded.has(s.id)?today():'',
    title:(c.nick||c.name)+t(' · وقت غذا',' · Meal time'),body:feedingData(s,c)
  }))
 }

@@ -1,11 +1,13 @@
 import secrets
 test_password=secrets.token_urlsafe(16)
 from playwright.sync_api import sync_playwright
+import os
 from pathlib import Path
 import zipfile,json,base64,mimetypes
 z=zipfile.ZipFile(Path(__file__).with_name('PawDiary.apk'))
 with sync_playwright() as pw:
- browser=pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
+ browser=pw.chromium.launch(executable_path=os.getenv('PAW_CHROMIUM') or
+        ('/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else None), args=['--no-sandbox'])
  page=browser.new_page(viewport={'width':390,'height':845})
  page.set_default_timeout(2200)
  errors=[]
@@ -33,7 +35,8 @@ with sync_playwright() as pw:
  def live():return page.locator('.live').inner_text()
  def fill(a,v):page.fill('[name="'+a+'"]',v)
  def valid():page.evaluate('validate(Diary.read())')
- def screen(s):page.screenshot(path='../check-'+s+'.png')
+ def screen(s):
+     if os.getenv("PAW_TEST_SCREENSHOTS")=="1":page.screenshot(path='../check-'+s+'.png')
  def auth(user='testuser',register=False):
   if register:click('signup')
   fill('username',user);fill('pass',test_password)
@@ -72,7 +75,7 @@ with sync_playwright() as pw:
  assert '۱۲۰ گرم' in live()
  click('health');click('newmed');fill('title','test');save()
  click('med');fill('amount','1');page.select_option('select[name=unit]','mg');save()
- click('alarms');page.check('[name=showDetails]');fill('med0','15:00');save()
+ click('alarms');page.check('[name=alertDetails]');fill('med0','15:00');save()
  assert len(page.evaluate('eventsList'))==3
  click('health');click('archive0');click('confirmRemove');assert 'بایگانی' in live()
  assert len(page.evaluate('eventsList'))==2
@@ -89,7 +92,7 @@ with sync_playwright() as pw:
  assert '۲٫۱' in live()
  click('profile');click('age');assert 'سن دقیق' in live()
  screen('age')
- click('logout')
+ click('profileMenu');click('logout')
  fill('username','testuser');fill('pass','incorrect');save()
  page.get_by_text('نام کاربری یا رمز درست نیست.').wait_for()
  auth('test2',True)
@@ -100,13 +103,18 @@ with sync_playwright() as pw:
  print(live()[:300])
  assert '۳۰ از ۱۲۰ گرم' in live() and '۲٫۱' in live()
  valid()
- click('profile');click('addcat');fill('name','Second');save();save()
+ click('profile');click('profileMenu');click('addcat');fill('name','Second');save();save()
  assert '۳۰ از ۱۲۰ گرم' not in live()
- click('profile');click('cat0');assert '۳۰ از ۱۲۰ گرم' in live()
+ click('profile');click('profileMenu');click('cat0');assert '۳۰ از ۱۲۰ گرم' in live()
  valid()
- page.evaluate("savePhoto('AAAA')")
+ page.evaluate("""()=>{
+  const image=document.createElement('canvas')
+  image.width=image.height=12
+  imageRequest={kind:'profile',target:cat}
+  savePhoto(image.toDataURL('image/jpeg').split(',')[1])
+ }""")
  valid()
- click('profile');click('clearphoto')
+ click('profile');click('profileMenu');click('clearphoto')
  for w in [320,390]:
   page.set_viewport_size({'width':w,'height':720})
   for i in [0,1]:

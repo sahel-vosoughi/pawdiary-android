@@ -12,7 +12,7 @@ final class Guard {
         if(top)return HOME.equals(url)?"text/html":null;
         switch(url.substring(BASE.length())){
             case "ui.css":case "app.css":return "text/css";
-            case "components.js":case "app.js":case "care.js":case "feedings.js":case "shop.js":return "application/javascript";
+            case "components.js":case "app.js":case "profile.js":case "care.js":case "feedings.js":case "shop.js":return "application/javascript";
             case "font.ttf":return "font/ttf";
             default:return null;
         }
@@ -40,11 +40,13 @@ final class Guard {
         if(text.isEmpty())return;
         if(text.length()>1400000||!text.startsWith("/9j/"))throw new IOException();
         byte[] raw=Base64.getDecoder().decode(text);
-        if(raw.length<4||raw[raw.length-2]!=(byte)0xff||raw[raw.length-1]!=(byte)0xd9)throw new IOException();
-        android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();
-        o.inJustDecodeBounds=true;
-        android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length,o);
-        if(!dimensions(o.outWidth,o.outHeight)||Math.max(o.outWidth,o.outHeight)>1440||!"image/jpeg".equals(o.outMimeType))throw new IOException();
+        try{
+            if(raw.length<4||raw[raw.length-2]!=(byte)0xff||raw[raw.length-1]!=(byte)0xd9)throw new IOException();
+            android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds=true;
+            android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length,o);
+            if(!dimensions(o.outWidth,o.outHeight)||Math.max(o.outWidth,o.outHeight)>1440||!"image/jpeg".equals(o.outMimeType))throw new IOException();
+        }finally{Arrays.fill(raw,(byte)0);}
     }
     private int nodes;
     private void value(JsonReader r,int depth)throws IOException{

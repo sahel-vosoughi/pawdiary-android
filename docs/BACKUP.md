@@ -1,0 +1,9 @@
+# PawDiary backup and data compatibility
+
+Profile → Menu → Local backup exports one account using a separate password. Copy the resulting file somewhere safe outside app storage. Retain its password. Backup recovery requires that password and does not depend on the original phone or sign-in password. Restoring to an account replaces its diary after confirmation and successful durable storage. It does not replace sign-in credentials or copy another account's settings from device storage.
+
+The encrypted v1 file starts with the bytes PAWDIARY, version byte 1, a 16-byte random salt, and a 12-byte nonce. The authenticated header precedes the AES-256-GCM ciphertext and 16-byte tag. PBKDF2-HMAC-SHA256 derives the key with 600,000 iterations. The file does not embed its password or an untrusted KDF work factor. The 0.6.3 release uses this same format. Decryption and authentication precede UTF-8, JSON, schema and image validation.
+
+The paw1 JSON includes cat profiles, history, purchases, reminders' settings and photos. Plaintext imports from older releases are supported with explicit confirmation. Files over the existing byte budget and corrupt, truncated or unsupported files are rejected. The native picker opens content URIs and re-encodes selected images to bounded JPEG. Backups contain embedded image bytes in JSON. There is no archive extraction.
+
+SharedPreferences uses the pre-existing account ciphertext and snapshot conventions. A picker result is bound to its Android request code and account generation. A staged restore cannot be consumed in another generation. A failed storage commit rolls back the in-memory preference state and reports failure. A platform file provider may still leave a partial export at the selected destination on write failure. Test a saved copy before relying on it. Deleting app data removes local snapshots and is unnecessary for an in-place upgrade.

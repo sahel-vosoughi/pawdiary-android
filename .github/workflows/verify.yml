@@ -1,0 +1,54 @@
+name: Verify Android beta
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ANDROID_JSON_JAR: ${{ runner.temp }}/android-json.jar
+      KEYSTORE: ${{ runner.temp }}/pawdiary-ci.p12
+      STOREPASS: disposable-ci-only
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Validate source files
+        run: bash scripts/check-static.sh
+      - name: Install Android platform and test dependencies
+        run: |
+          if [[ -n "${JAVA_HOME_17_X64:-}" ]]; then
+            echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+            echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          fi
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar \
+            --output "$ANDROID_JSON_JAR"
+          echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $ANDROID_JSON_JAR" | sha256sum --check
+          python3 -m venv "$RUNNER_TEMP/pawdiary-venv"
+          echo "$RUNNER_TEMP/pawdiary-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pawdiary-venv/bin/pip" install playwright==1.62.0
+      - name: Build with a disposable CI certificate
+        run: |
+          keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass:env STOREPASS \
+            -keyalg RSA -keysize 2048 -alias pawdiary-ci -validity 14 -dname "CN=PawDiary CI"
+          bash build.sh
+          git diff --exit-code -- assets/index.html
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$build_tools/apksigner" verify --verbose PawDiary.apk
+          "$build_tools/zipalign" -c 4 PawDiary.apk
+          "$build_tools/aapt" dump badging PawDiary.apk
+      - name: Run Java and packaged WebView tests
+        run: |
+          python3 -m playwright install --with-deps chromium
+          bash tests/run-java.sh
+          python3 tests/web_security.py
+          python3 smoke.py

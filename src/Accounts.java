@@ -18,7 +18,6 @@ final class Accounts {
     private String plain;
     private final Vault vault;
     private final Throttle throttle;
-    private static final String LOGIN="session.v1";
     private boolean remembered;
     private long remaining;
     private String loadedCipher;
@@ -28,6 +27,7 @@ final class Accounts {
     Accounts(SharedPreferences prefs,Vault v){this(prefs,v,new Throttle(prefs));}
     Accounts(SharedPreferences prefs,Vault v,Throttle t){this.prefs=prefs;vault=v;throttle=t;}
     synchronized long generation(){return generation;}
+    synchronized boolean active(long id){return id==generation&&!user.isEmpty();}
     synchronized boolean remembered(){return remembered;}
     synchronized int retrySeconds(){return (int)((remaining+999)/1000);}
     synchronized boolean resume(){
@@ -36,35 +36,37 @@ final class Accounts {
         return restoreLogin();
     }
     private boolean restoreLogin(){
-        if(vault==null)return false;
-        byte[] blob=null;
-        try{
-            String saved=prefs.getString(LOGIN,"");
-            if(saved.isEmpty()||saved.length()>1024)return false;
-            blob=vault.open(Vault.SESSION,saved);
-            if(blob.length<=32)return false;
-            String name=new String(blob,32,blob.length-32,StandardCharsets.UTF_8);
-            if(name.isEmpty()||(!user.isEmpty()&&!user.equals(name)))return false;
-            SecretKey candidate=new SecretKeySpec(blob,0,32,"AES");
-            String encoded=prefs.getString(PREFIX+name,"");
-            String data=open(name,candidate,encoded);
-            if(loadedCipher!=null&&!loadedCipher.equals(encoded))return false;
-            user=name;key=candidate;plain=data;loadedCipher=encoded;remembered=true;
-            return true;
-        }catch(Exception e){return false;}
-        finally{if(blob!=null)Arrays.fill(blob,(byte)0);}
+        synchronized(SavedLogin.class){
+            SavedLogin.removeLegacyOwner(prefs);
+            try{
+                SavedLogin.Login session=SavedLogin.read(prefs,vault);
+                if(session==null||(!user.isEmpty()&&!user.equals(session.name)))return false;
+                String encoded=prefs.getString(PREFIX+session.name,"");
+                if(loadedCipher!=null&&!loadedCipher.equals(encoded))return false;
+                String data=open(session.name,session.key,encoded);
+                user=session.name;key=session.key;plain=data;loadedCipher=encoded;remembered=true;
+                return true;
+            }catch(GeneralSecurityException|RuntimeException|OutOfMemoryError unavailable){
+                return false;
+            }
+        }
     }
-    private boolean remember(){
-        if(vault==null)return false;
-        byte[] raw=key.getEncoded(),name=user.getBytes(StandardCharsets.UTF_8),blob=new byte[32+name.length];
-        try{
-            System.arraycopy(raw,0,blob,0,32);System.arraycopy(name,0,blob,32,name.length);
-            // Full password authentication has succeeded. Replace any stale or invalidated session only.
-            vault.delete(Vault.SESSION);
-            String wrapped=vault.seal(Vault.SESSION,blob);
-            return prefs.edit().putString(LOGIN,wrapped).putString("session.owner",Reminder.owner(prefs,user)).commit();
-        }catch(Exception e){return false;}
-        finally{Arrays.fill(raw,(byte)0);Arrays.fill(blob,(byte)0);}
+
+    static SavedLogin.Owner verifiedOwner(SharedPreferences prefs,Vault vault){
+        synchronized(SavedLogin.class){
+            SavedLogin.removeLegacyOwner(prefs);
+            try{
+                SavedLogin.Login session=SavedLogin.read(prefs,vault);
+                if(session==null)return null;
+                String id=Reminder.owner(prefs,session.name);
+                if(id.isEmpty())return null;
+                byte[] bytes=decrypt(session.name,session.key,prefs.getString(PREFIX+session.name,""));
+                Arrays.fill(bytes,(byte)0);
+                return new SavedLogin.Owner(session,id);
+            }catch(GeneralSecurityException|RuntimeException|OutOfMemoryError unavailable){
+                return null;
+            }
+        }
     }
     synchronized void park(){
         if(remembered){key=null;plain=null;}
@@ -74,8 +76,7 @@ final class Accounts {
     }
     synchronized void release(){user="";key=null;plain=null;loadedCipher=null;remembered=false;generation++;}
     synchronized boolean logout(){
-        boolean removed=prefs.edit().remove(LOGIN).remove("session.owner").commit();
-        if(vault!=null)try{vault.delete(Vault.SESSION);removed=true;}catch(Exception ignored){}
+        boolean removed=SavedLogin.revoke(prefs,vault);
         release();started=true;
         return removed;
     }
@@ -104,12 +105,16 @@ final class Accounts {
         try{return encode(iv)+"."+encode(c.doFinal(bytes));}
         finally{Arrays.fill(bytes,(byte)0);}
     }
-    private static String open(String user,SecretKey key,String text)throws GeneralSecurityException {
+    private static byte[] decrypt(String user,SecretKey key,String text)throws GeneralSecurityException {
         int split=text.indexOf('.');
+        if(split!=16)throw new GeneralSecurityException("Invalid diary envelope");
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,decode(text.substring(0,split))));
         c.updateAAD(user.getBytes(StandardCharsets.UTF_8));
-        byte[] plain=c.doFinal(decode(text.substring(split+1)));
+        return c.doFinal(decode(text.substring(split+1)));
+    }
+    private static String open(String user,SecretKey key,String text)throws GeneralSecurityException {
+        byte[] plain=decrypt(user,key,text);
         try{return new String(plain,StandardCharsets.UTF_8);}
         finally{Arrays.fill(plain,(byte)0);}
     }
@@ -130,27 +135,32 @@ final class Accounts {
             String saltKey="salt:"+name;
             byte[] salt=exists?decode(prefs.getString(saltKey,"")):random(16);
             SecretKey candidate=derive(pass,salt);
-            String data;
-            if(register){
-                boolean first=!prefs.getBoolean("configured",false);
-                data=first?prefs.getString("data",""):"";
-                SharedPreferences.Editor edit=prefs.edit().putString(id,seal(name,candidate,data))
-                  .putString(saltKey,encode(salt)).putBoolean("configured",true);
-                if(first)edit.remove("data");
-                if(!edit.commit()){
-                    SharedPreferences.Editor undo=prefs.edit().remove(id).remove(saltKey);
-                    if(first)undo.putString("data",data).remove("configured");
-                    undo.commit();
-                    return "error";
+            synchronized(SavedLogin.class){
+                String data;
+                if(register){
+                    if(prefs.contains(id))return "taken";
+                    if(!SavedLogin.revoke(prefs,vault))return "error";
+                    boolean first=!prefs.getBoolean("configured",false);
+                    data=first?prefs.getString("data",""):"";
+                    SharedPreferences.Editor edit=prefs.edit().putString(id,seal(name,candidate,data))
+                      .putString(saltKey,encode(salt)).putBoolean("configured",true);
+                    if(first)edit.remove("data");
+                    if(!edit.commit()){
+                        SharedPreferences.Editor undo=prefs.edit().remove(id).remove(saltKey);
+                        if(first)undo.putString("data",data).remove("configured");
+                        undo.commit();
+                        return "error";
+                    }
+                } else {
+                    if(!exists)return failed(bucket);
+                    data=open(name,candidate,prefs.getString(id,""));
+                    if(!SavedLogin.revoke(prefs,vault))return "error";
                 }
-            } else {
-                if(!exists)return failed(bucket);
-                data=open(name,candidate,prefs.getString(id,""));
+                key=candidate;user=name;plain=data;loadedCipher=prefs.getString(id,"");generation++;
+                throttle.success(name);
+                remembered=SavedLogin.remember(prefs,vault,user,key);
+                return "ok";
             }
-            key=candidate;user=name;plain=data;loadedCipher=prefs.getString(id,"");generation++;
-            throttle.success(name);
-            remembered=remember();
-            return "ok";
         }catch(AEADBadTagException e){return failed(bucket);}
         catch(Exception e){return "error";}
     }

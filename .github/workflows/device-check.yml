@@ -1,0 +1,46 @@
+name: Verify on Android emulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Provision Android SDK and temporary emulator
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-33;default;x86_64"
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          echo no | avdmanager create avd --force --name pawqa --package "system-images;android-33;default;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd pawqa -port 5556 -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -no-metrics > "$RUNNER_TEMP/pawqa-emulator.log" 2>&1 &
+          echo "ANDROID_SERIAL=emulator-5556" >> "$GITHUB_ENV"
+          adb start-server
+          timeout 240 adb -s emulator-5556 wait-for-device
+          for i in $(seq 1 90); do
+            if adb -s emulator-5556 shell getprop sys.boot_completed | grep -q '^1'; then
+              adb -s emulator-5556 shell input keyevent 82
+              adb -s emulator-5556 shell wm dismiss-keyguard
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -50 "$RUNNER_TEMP/pawqa-emulator.log"
+          exit 1
+      - name: Build a disposable copy and perform device checks
+        env:
+          STOREPASS: disposable-ci-only
+          PAW_QA_ALERTS: "1"
+        run: |
+          export KEYSTORE="$RUNNER_TEMP/paw-build.p12"
+          keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 -storepass:env STOREPASS -keyalg RSA -keysize 2048 -alias pawci -validity 5 -dname "CN=PawDiary CI"
+          bash build.sh
+          bash scripts/device-check.sh "$PWD/PawDiary.apk" "$PWD/PawDiary.apk" "$RUNNER_TEMP/pawqa"

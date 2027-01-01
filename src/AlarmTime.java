@@ -3,6 +3,12 @@ import java.time.*;
 
 final class AlarmTime {
     private AlarmTime(){}
+    /** Do not replay a cutoff that belongs to an invalidated schedule or a different zone. */
+    static boolean dueForDelivery(boolean fired,boolean launch,long due,long now,boolean retry,String storedZone,ZoneId zone){
+        if(retry||!zone.getId().equals(storedZone))return false;
+        return (fired&&due<=now+1000)||(launch&&due<=now);
+    }
+
     // Work in local calendar dates. Adding 24 hours would move a meal on a DST change.
     static long after(long now,ZoneId zone,String clock,String date,String skip){
         LocalTime time=LocalTime.parse(clock);
