@@ -14,32 +14,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Configure Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
-          if [[ -z "$SDK" ]]; then
-            echo "Android SDK path not found"
-            exit 1
-          fi
-
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
-          echo "$SDK/emulator" >> "$GITHUB_PATH"
-          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-
-          export ANDROID_HOME="$SDK"
-          export ANDROID_SDK_ROOT="$SDK"
-          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
 
           sdkmanager --install \
             "platforms;android-35" \
@@ -47,14 +32,6 @@ jobs:
             "platform-tools" \
             "emulator" \
             "system-images;android-33;default;x86_64"
-
-          echo "Android SDK configured successfully"
-
-          command -v adb
-          command -v emulator
-          command -v avdmanager
-
-          adb version
 
       - name: Provision temporary Android emulator
         shell: bash
@@ -68,10 +45,10 @@ jobs:
           sudo chmod g+rw /dev/kvm
 
           printf 'no\n' | avdmanager create avd \
-  --force \
-  --name pawqa \
-  --package "system-images;android-33;default;x86_64" \
-  --device "pixel"
+            --force \
+            --name pawqa \
+            --package "system-images;android-33;default;x86_64" \
+            --device "pixel"
 
           emulator -avd pawqa \
             -port 5556 \
@@ -86,22 +63,19 @@ jobs:
           echo "ANDROID_SERIAL=emulator-5556" >> "$GITHUB_ENV"
 
           adb start-server
-
           timeout 240 adb -s emulator-5556 wait-for-device
 
-          for i in $(seq 1 90); do
-            if adb -s emulator-5556 shell getprop sys.boot_completed | grep -q '^1'; then
+          for i in $(seq 1 120); do
+            if adb -s emulator-5556 shell getprop sys.boot_completed 2>/dev/null | grep -q '^1'; then
               adb -s emulator-5556 shell input keyevent 82
-              adb -s emulator-5556 shell wm dismiss-keyguard
-
-              echo "Android emulator booted successfully"
+              adb -s emulator-5556 shell wm dismiss-keyguard || true
+              echo "Android emulator booted successfully."
               exit 0
             fi
-
             sleep 2
           done
 
-          echo "Emulator boot timeout"
+          echo "Emulator boot timeout."
           tail -100 "$RUNNER_TEMP/pawqa-emulator.log"
           exit 1
 
@@ -133,12 +107,20 @@ jobs:
             "$RUNNER_TEMP/pawqa"
 
       - name: Collect emulator diagnostics
-        if: failure()
+        if: always()
         shell: bash
         run: |
           adb devices -l || true
-          adb logcat -d -t 500 || true
 
-          if [[ -f "$RUNNER_TEMP/pawqa-emulator.log" ]]; then
-            tail -150 "$RUNNER_TEMP/pawqa-emulator.log"
+          adb -s emulator-5556 logcat -d \
+            > "$RUNNER_TEMP/pawqa-logcat.txt" 2>&1 || true
+
+          echo "========== EMULATOR LOG =========="
+          if [ -f "$RUNNER_TEMP/pawqa-emulator.log" ]; then
+            tail -100 "$RUNNER_TEMP/pawqa-emulator.log"
+          fi
+
+          echo "========== LOGCAT =========="
+          if [ -f "$RUNNER_TEMP/pawqa-logcat.txt" ]; then
+            tail -100 "$RUNNER_TEMP/pawqa-logcat.txt"
           fi
