@@ -13,21 +13,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
+      # 1. Checkout repository
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
 
+      # 2. Configure Android SDK
       - name: Configure Android SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -n 1)"
 
           if [[ -z "$SDKMANAGER" ]]; then
             echo "ERROR: sdkmanager not found"
@@ -35,9 +39,12 @@ jobs:
           fi
 
           SDK_BIN="$(dirname "$SDKMANAGER")"
+
           echo "$SDK_BIN" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+
+          echo "SDK manager: $SDKMANAGER"
 
           set +e
           set +o pipefail
@@ -47,7 +54,7 @@ jobs:
           set -o pipefail
 
           if [[ "$status" -ne 0 ]]; then
-            echo "SDK license acceptance failed"
+            echo "ERROR: SDK license acceptance failed"
             exit "$status"
           fi
 
@@ -58,6 +65,7 @@ jobs:
             "emulator" \
             "system-images;android-33;default;x86_64"
 
+      # 3. Provision temporary Android emulator
       - name: Provision temporary Android emulator
         shell: bash
         run: |
@@ -65,15 +73,52 @@ jobs:
 
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
-          test -c /dev/kvm
+          # Fix Android user and AVD directories
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+
+          mkdir -p "$ANDROID_AVD_HOME"
+
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+
+          # Check hardware acceleration
+          if [[ ! -c /dev/kvm ]]; then
+            echo "ERROR: KVM device is unavailable"
+            exit 1
+          fi
+
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
+
+          # Create AVD with explicit path
+          echo "Creating Android AVD..."
 
           printf 'no\n' | avdmanager create avd \
             --force \
             --name pawqa \
             --package "system-images;android-33;default;x86_64" \
-            --device "pixel"
+            --device "pixel" \
+            -p "$ANDROID_AVD_HOME/pawqa.avd"
+
+          # Verify AVD files
+          echo "Checking AVD files..."
+
+          if [[ ! -f "$ANDROID_AVD_HOME/pawqa.ini" ]]; then
+            echo "ERROR: pawqa.ini was not created"
+            find "$ANDROID_USER_HOME" -maxdepth 4 -type f
+            exit 1
+          fi
+
+          if [[ ! -d "$ANDROID_AVD_HOME/pawqa.avd" ]]; then
+            echo "ERROR: pawqa.avd directory not found"
+            exit 1
+          fi
+
+          avdmanager list avd
+
+          # Start emulator
+          echo "Starting Android emulator..."
 
           emulator -avd pawqa \
             -port 5556 \
@@ -86,20 +131,29 @@ jobs:
             > "$RUNNER_TEMP/pawqa-emulator.log" 2>&1 &
 
           EMULATOR_PID=$!
+
           echo "ANDROID_SERIAL=emulator-5556" >> "$GITHUB_ENV"
+
           adb start-server
 
+          echo "Waiting for emulator boot..."
+
           for i in $(seq 1 120); do
+
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "Emulator process stopped"
+              echo "ERROR: Emulator process stopped"
               cat "$RUNNER_TEMP/pawqa-emulator.log"
               exit 1
             fi
 
             if adb devices | grep -q 'emulator-5556.*device$'; then
-              if adb -s emulator-5556 shell getprop sys.boot_completed | grep -q '^1'; then
+
+              if adb -s emulator-5556 shell getprop sys.boot_completed \
+                | grep -q '^1'; then
+
                 adb -s emulator-5556 shell input keyevent 82
-                echo "Android emulator boot completed."
+
+                echo "SUCCESS: Android emulator boot completed."
                 exit 0
               fi
             fi
@@ -107,11 +161,20 @@ jobs:
             sleep 3
           done
 
-          echo "Emulator boot timeout"
+          echo "ERROR: Emulator boot timeout"
+
+          echo "===== ADB DEVICES ====="
           adb devices -l || true
+
+          echo "===== AVD FILES ====="
+          find "$ANDROID_USER_HOME" -maxdepth 4 -type f || true
+
+          echo "===== EMULATOR LOG ====="
           tail -200 "$RUNNER_TEMP/pawqa-emulator.log" || true
+
           exit 1
 
+      # 4. Build and perform device checks
       - name: Build and perform device checks
         shell: bash
         env:
@@ -132,19 +195,33 @@ jobs:
             -validity 5 \
             -dname "CN=PawDiary CI"
 
+          echo "Building PawDiary APK..."
+
           bash build.sh
+
+          echo "Running Android device checks..."
 
           bash scripts/device-check.sh \
             "$PWD/PawDiary.apk" \
             "$PWD/PawDiary.apk" \
             "$RUNNER_TEMP/pawqa"
 
+      # 5. Collect diagnostics on failure
       - name: Collect emulator diagnostics
         if: failure()
         shell: bash
         run: |
+          echo "===== ADB DEVICES ====="
           adb devices -l || true
+
+          echo "===== LOGCAT ====="
           adb -s emulator-5556 logcat -d -t 500 || true
+
+          echo "===== EMULATOR LOG ====="
+
           if [[ -f "$RUNNER_TEMP/pawqa-emulator.log" ]]; then
-            tail -150 "$RUNNER_TEMP/pawqa-emulator.log"
+            tail -200 "$RUNNER_TEMP/pawqa-emulator.log"
           fi
+
+          echo "===== AVD FILES ====="
+          find "$HOME/.android" -maxdepth 4 -type f || true
