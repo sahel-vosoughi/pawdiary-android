@@ -1,4 +1,63 @@
 
+name: Verify on Android emulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android emulator verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          SDK_BIN="$(dirname "$SDKMANAGER")"
+          echo "$SDK_BIN" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+
+          set +e
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
+          status=${PIPESTATUS[1]}
+          set -e
+          set -o pipefail
+
+          if [[ "$status" -ne 0 ]]; then
+            echo "SDK license acceptance failed"
+            exit "$status"
+          fi
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools" \
+            "emulator" \
+            "system-images;android-33;default;x86_64"
+
       - name: Provision temporary Android emulator
         shell: bash
         run: |
@@ -27,28 +86,19 @@
             > "$RUNNER_TEMP/pawqa-emulator.log" 2>&1 &
 
           EMULATOR_PID=$!
-
           echo "ANDROID_SERIAL=emulator-5556" >> "$GITHUB_ENV"
-
           adb start-server
 
-          echo "Waiting for Android emulator..."
-
           for i in $(seq 1 120); do
-
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "ERROR: Emulator process stopped."
+              echo "Emulator process stopped"
               cat "$RUNNER_TEMP/pawqa-emulator.log"
               exit 1
             fi
 
             if adb devices | grep -q 'emulator-5556.*device$'; then
-
-              if adb -s emulator-5556 shell getprop sys.boot_completed \
-                | grep -q '^1'; then
-
+              if adb -s emulator-5556 shell getprop sys.boot_completed | grep -q '^1'; then
                 adb -s emulator-5556 shell input keyevent 82
-
                 echo "Android emulator boot completed."
                 exit 0
               fi
@@ -57,15 +107,44 @@
             sleep 3
           done
 
-          echo "ERROR: Emulator did not boot in time."
-
-          echo "===== ADB DEVICES ====="
+          echo "Emulator boot timeout"
           adb devices -l || true
-
-          echo "===== EMULATOR PROCESS ====="
-          ps aux | grep '[e]mulator' || true
-
-          echo "===== EMULATOR LOG ====="
           tail -200 "$RUNNER_TEMP/pawqa-emulator.log" || true
-
           exit 1
+
+      - name: Build and perform device checks
+        shell: bash
+        env:
+          STOREPASS: disposable-ci-only
+          PAW_QA_ALERTS: "1"
+        run: |
+          set -euo pipefail
+
+          export KEYSTORE="$RUNNER_TEMP/paw-build.p12"
+
+          keytool -genkeypair \
+            -keystore "$KEYSTORE" \
+            -storetype PKCS12 \
+            -storepass:env STOREPASS \
+            -keyalg RSA \
+            -keysize 2048 \
+            -alias pawci \
+            -validity 5 \
+            -dname "CN=PawDiary CI"
+
+          bash build.sh
+
+          bash scripts/device-check.sh \
+            "$PWD/PawDiary.apk" \
+            "$PWD/PawDiary.apk" \
+            "$RUNNER_TEMP/pawqa"
+
+      - name: Collect emulator diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          adb devices -l || true
+          adb -s emulator-5556 logcat -d -t 500 || true
+          if [[ -f "$RUNNER_TEMP/pawqa-emulator.log" ]]; then
+            tail -150 "$RUNNER_TEMP/pawqa-emulator.log"
+          fi
