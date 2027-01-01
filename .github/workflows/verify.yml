@@ -35,7 +35,7 @@ jobs:
             echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
           fi
 
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
           curl --fail --silent --show-error --location --retry 3 \
             https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar \
